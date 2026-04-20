@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Recortar Imagen - Bot de Física</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css">
+    <style>
+        body { font-family: sans-serif; background: #000; color: #fff; margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        #wrapper { flex: 1; position: relative; background: #111; display: flex; align-items: center; justify-content: center; }
+        img { max-width: 100%; display: block; }
+        .controls { padding: 20px; display: flex; justify-content: space-around; background: #222; }
+        button { padding: 12px 24px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; }
+        #select-btn { background: #3390ec; color: white; }
+        #upload-btn { background: #31b545; color: white; display: none; }
+        #status { position: absolute; top: 10px; width: 100%; text-align: center; font-size: 14px; z-index: 10; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="status">Selecciona una imagen para recortar</div>
+    
+    <div id="wrapper">
+        <img id="image" src="">
+    </div>
+
+    <div class="controls">
+        <input type="file" id="file-input" accept="image/*" style="display:none">
+        <button id="select-btn">Abrir Cámara / Galería</button>
+        <button id="upload-btn">Enviar Recorte</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Expande la mini app a pantalla completa
+
+        const fileInput = document.getElementById('file-input');
+        const selectBtn = document.getElementById('select-btn');
+        const uploadBtn = document.getElementById('upload-btn');
+        const image = document.getElementById('image');
+        const statusText = document.getElementById('status');
+        let cropper;
+
+        // Abrir selector de archivos
+        selectBtn.onclick = () => fileInput.click();
+
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                image.src = event.target.result;
+                if (cropper) cropper.destroy();
+                
+                cropper = new Cropper(image, {
+                    viewMode: 1,
+                    dragMode: 'move',
+                    autoCropArea: 0.8,
+                    restore: false,
+                    guides: true,
+                    center: true,
+                    highlight: false,
+                    cropBoxMovable: true,
+                    cropBoxResizable: true,
+                    toggleDragModeOnDblclick: false,
+                });
+
+                selectBtn.innerText = "Cambiar Foto";
+                uploadBtn.style.display = "block";
+                statusText.innerText = "Ajusta el recorte sobre el problema";
+            };
+            reader.readAsDataURL(file);
+        };
+
+        // Enviar a n8n
+        uploadBtn.onclick = () => {
+            if (!cropper) return;
+
+            statusText.innerText = "Enviando...";
+            uploadBtn.disabled = true;
+
+            const canvas = cropper.getCroppedCanvas({ maxWidth: 1024, maxHeight: 1024 });
+            
+            canvas.toBlob((blob) => {
+                const formData = new FormData();
+                formData.append('file', blob, 'cropped.jpg');
+                // Enviamos el chat_id para que n8n sepa a quién responder
+                formData.append('chat_id', tg.initDataUnsafe?.user?.id || 'unknown');
+
+                // CAMBIA ESTA URL POR TU WEBHOOK DE n8n
+                const webhookUrl = 'https://https://megapled.onrender.com/webhook/recibir-foto';
+
+                fetch(webhookUrl, {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => {
+                    if (response.ok) {
+                        tg.showAlert("✅ Imagen enviada correctamente", () => tg.close());
+                    } else {
+                        throw new Error("Error en el servidor");
+                    }
+                })
+                .catch(err => {
+                    alert("Error al enviar: " + err.message);
+                    uploadBtn.disabled = false;
+                    statusText.innerText = "Error al enviar. Reintenta.";
+                });
+            }, 'image/jpeg', 0.8);
+        };
+    </script>
+</body>
+</html>
